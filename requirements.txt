@@ -1,0 +1,11 @@
+# Versions the published results were produced with are in the comments.
+anthropic>=1.0      # 2.23.0
+rfdetr              # 1.13.2
+ultralytics         # 8.4.251 (AGPL-3.0; only needed for the YOLO26 baselines)
+torch               # 2.16.0 (CPU build)
+pycocotools         # 2.0.11
+pillow
+numpy
+matplotlib
+requests
+tqdm

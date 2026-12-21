@@ -1,0 +1,18 @@
+# data and environments are rebuilt by the scripts
+data/val2017/
+data/instances_val2017.json
+.venv/
+__pycache__/
+*.pyc
+*.pt
+*.pth
+*.onnx
+# LaTeX build products
+paper/*.aux
+paper/*.log
+paper/*.out
+paper/*.bbl
+paper/*.blg
+paper/*.synctex.gz
+# run logs
+results/log-*.txt
