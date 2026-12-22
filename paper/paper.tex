@@ -1,108 +1,329 @@
-\documentclass[10pt,twocolumn]{article}
-\usepackage[a4paper,margin=1.9cm,columnsep=0.7cm]{geometry}
+\documentclass[10pt,twocolumn,a4paper]{article}
+\usepackage[a4paper,left=2.54cm,right=2.54cm,top=3.7cm,bottom=4.3cm,columnsep=0.42cm]{geometry}
 \usepackage[T1]{fontenc}
-\usepackage{lmodern}
 \usepackage{microtype}
+\usepackage{amsmath}
 \usepackage{graphicx}
 \usepackage{booktabs}
 \usepackage{xcolor}
-\usepackage[hidelinks]{hyperref}
-\usepackage{titlesec}
-\titlespacing*{\section}{0pt}{1.1ex plus .3ex}{0.5ex}
-\titlespacing*{\subsection}{0pt}{0.9ex plus .3ex}{0.4ex}
-\setlength{\textfloatsep}{8pt plus 2pt}
-\setlength{\dbltextfloatsep}{8pt plus 2pt}
+\usepackage[font=bf,labelfont=bf,labelsep=colon]{caption}
+\usepackage{fancyhdr}
+\usepackage{hyperref}
+\usepackage[natbibapa]{apacite}
 \graphicspath{{figures/}}
+
+% Layout of the thesis template: numbering by section, page number bottom right.
+\numberwithin{equation}{section}
+\numberwithin{figure}{section}
+\numberwithin{table}{section}
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\fancyfoot[R]{\thepage}
+\setcounter{dbltopnumber}{3}
+\renewcommand{\dbltopfraction}{0.92}
+\renewcommand{\textfraction}{0.05}
+\renewcommand{\dblfloatpagefraction}{0.8}
 
 \input{generated.tex}
 
-\title{\vspace{-1.2em}\textbf{Bounding Boxes from an API Key:\\ Claude versus Lightweight Object Detectors on COCO}}
-\author{BenediktusFirstian\\[-0.2ex]{\small \url{https://github.com/BenediktusFirstian/claude-vs-detectors}}}
-\date{December 2026}
-
 \begin{document}
-\maketitle
 
-\begin{abstract}
-\noindent
-General-purpose vision-language models can now return object locations as pixel coordinates through
-an ordinary chat API, with no detection head, no training and no local hardware. We ask how far this
-goes on a standard detection benchmark. On \NImages{} randomly sampled COCO val2017 images
-(\NBoxes{} boxes, 80 classes) we compare two Claude models, called through the Messages API with a
-single zero-shot prompt, against four lightweight real-time detectors that were trained on COCO:
-RF-DETR (Nano, Small) and YOLO26 (n, s). Claude Opus~5.5 reaches 50.0 AP: level with RF-DETR-Nano (48.8; paired difference $+1.3$, 95\% interval
-$[-0.3, 3.0]$), ahead of YOLO26-s (45.9) and YOLO26-n (40.8), and behind RF-DETR-Small (54.1). It
-returns more boxes than a detector at its default threshold and so finds more objects (recall 70.8\%
-against 36--57\%) at lower precision (71.7\% against 89--92\%), with slightly looser boxes. Claude
-Haiku~5.5 reaches 36.0 AP at one fortieth of the price. The API route is 4 to 36 times slower than
-the detectors on a laptop CPU (median 2.5\,s per image) and costs about \$14 per thousand images for
-Opus. Mirroring the images leaves Claude's score unchanged, which argues against recall of memorised
-annotations.
-Code, prompts, predictions and the exact image sample are released.
-\end{abstract}
+\makeatletter
+\twocolumn[{%
+\begin{@twocolumnfalse}
+\begin{center}
+{\LARGE\bfseries\scshape Bounding Boxes from an API Key:\\[0.2em]
+Claude versus Lightweight\\[0.2em]
+Object Detectors on COCO\par}
+\vspace{0.7em}
+{\normalsize Technical Report\par}
+\vspace{1.2em}
+{\normalsize Benediktus Firstian\par}
+\vspace{0.15em}
+{\normalsize Code and data: \url{https://github.com/BenediktusFirstian/claude-vs-detectors}\par}
+\vspace{0.15em}
+{\normalsize December 2026\par}
+\end{center}
+\vspace{0.5em}
+\begin{list}{}{\leftmargin=0.85cm\rightmargin=0.85cm\topsep=0pt}\item\relax
+\textbf{Abstract:} General-purpose vision-language models can now return object locations as pixel
+coordinates through an ordinary chat API, with no detection head, no training and no local hardware.
+We measure how far this goes on a standard detection benchmark. On \NImages{} randomly sampled COCO
+val2017 images (\NBoxes{} boxes, 80 classes) we compare two Claude models, called through the
+Messages API with a single zero-shot prompt, against four lightweight real-time detectors that were
+trained on COCO: RF-DETR (Nano, Small) and YOLO26 (n, s). Claude Opus~5.5 reaches 50.0 AP: level
+with RF-DETR-Nano (48.8; paired difference $+1.3$, 95\% interval $[-0.3, 3.0]$), ahead of YOLO26-s
+(45.9) and YOLO26-n (40.8), and behind RF-DETR-Small (54.1). It returns more boxes than a detector
+at its default threshold and so finds more objects (recall 70.8\% against 36--57\%) at lower
+precision (71.7\% against 89--92\%), with slightly looser boxes. Claude Haiku~5.5 reaches 36.0 AP
+at one fortieth of the price. The API route is 4 to 36 times slower than the detectors on a laptop
+CPU (median 2.5\,s per image) and costs about \$14 per thousand images for Opus. Mirroring the
+images leaves Claude's score unchanged, which argues against recall of memorised annotations. These
+findings suggest that a strong general model is a reasonable first tool for low volumes and
+changing label sets, while a lightweight detector remains the better choice for fixed classes at
+scale.
+\end{list}
+\vspace{1.0em}
+\end{@twocolumnfalse}}]
+\makeatother
 
 \section{Introduction}
 
-Object detection has long been the territory of purpose-built networks. The current real-time
-state of the art is split between two families: detection transformers descended from
-DETR~\cite{carion2020detr}, of which RF-DETR~\cite{robinson2026rfdetr} is the strongest lightweight
-member, and the YOLO line~\cite{redmon2016yolo}, whose latest generation is
-YOLO26~\cite{ultralytics2026yolo26}. Both run in milliseconds on a GPU and are trained on the
-categories they will be asked for.
+Object detection is the task of finding every object of interest in an image and returning, for
+each one, a class label and a bounding box. It has long been the territory of purpose-built neural
+networks. These networks are trained on a fixed list of categories with hundreds of thousands of
+hand-drawn boxes, and the lightweight ones run in a few milliseconds per image on a
+GPU~\citep{redmon2016yolo,carion2020detr}.
 
-A different route has opened up. Large multimodal language models can emit coordinates as text, an
-idea that goes back to Pix2seq~\cite{chen2022pix2seq}, and vendors now document it as a supported
-use: Anthropic's guide describes asking Claude for bounding boxes in absolute pixel
-coordinates~\cite{anthropic2026coords}. For a practitioner the appeal is obvious. An API key replaces
-a training set, a GPU and a deployment; the label set is whatever the prompt says.
+The current real-time state of the art is split between two families. The first is the detection
+transformer, which descends from DETR~\citep{carion2020detr} and whose strongest lightweight member
+is RF-DETR~\citep{robinson2026rfdetr}. The second is the YOLO line~\citep{redmon2016yolo}, whose
+latest generation is YOLO26~\citep{ultralytics2026yolo26}. Both families publish small ``nano'' and
+``small'' variants that are intended for edge devices and CPUs.
 
-What is less obvious is how good the boxes are, and what they cost. The vendor guide itself warns
-that spatial reasoning has limits and that small objects lose precision. This note measures the gap
-directly, with the standard COCO protocol~\cite{lin2014coco}, and reports accuracy, localisation
-tightness, speed and price side by side.
+\subsection{Detection from a Language Model}
 
-\section{Experimental setup}
+A different route to bounding boxes has opened up. Large multimodal language models can emit
+coordinates as text, an idea that goes back to Pix2seq~\citep{chen2022pix2seq}, which treated
+detection as a language-modelling problem. Vendors now document this as a supported use:
+Anthropic's guide describes asking Claude for bounding boxes in absolute pixel
+coordinates~\citep{anthropic2026coords}.
 
-\paragraph{Data.} We draw \NImages{} images uniformly at random (seed 0) from the 5{,}000 images of
-COCO val2017, keeping images without annotations. The sample contains \NBoxes{} non-crowd boxes over
-the 80 COCO categories. The sample is small because every Claude prediction is a paid API call; we
-therefore report bootstrap confidence intervals throughout.
+For a practitioner the appeal is easy to state:
 
-\paragraph{Specialised detectors.} RF-DETR-Nano and RF-DETR-Small (\texttt{rfdetr} 1.13, Apache-2.0)
-and YOLO26-n and YOLO26-s (\texttt{ultralytics} 8.4, AGPL-3.0) are run from their public COCO
-checkpoints at their default input resolution, with at most 100 boxes per image. All four were
-trained on COCO train2017, so they are evaluated in-distribution on their own label set. This is the
-strongest position a detector can be in, and the comparison should be read with that in mind.
+\begin{itemize}
+  \item \textbf{No training data}: the model is used zero-shot, with no annotated boxes
+  \item \textbf{No hardware}: inference runs behind an API, so no GPU or deployment is needed
+  \item \textbf{An open label set}: the categories are whatever the prompt says
+\end{itemize}
 
-\paragraph{Claude.} We call \texttt{claude-opus-5-5} and \texttt{claude-haiku-5-5} through the
-Messages API, one request per image, with default settings (adaptive thinking, default effort, no
-sampling parameters). The request holds the JPEG file unchanged and one instruction: report every
-instance of the 80 named categories as a tight box in absolute pixel coordinates, with a confidence
-between 0 and 1. The answer is constrained to a JSON schema (structured outputs) whose label field is
-an enumeration of the 80 names, so no output parsing or label matching is needed. Nothing else is
-supplied: no examples, no category definitions, no second pass, no tiling. Every COCO image fits
-inside the models' high-resolution vision limit (at most 640 pixels a side, under 550 visual tokens),
-so the API does not resize it and returned coordinates are pixels of the original image. Boxes are
-clipped to the image; no other post-processing is applied. The full prompt is in the repository.
+Open-set detectors such as Grounding DINO~\citep{liu2024groundingdino} pursue the same flexibility
+with a dedicated architecture. The language-model route differs in that it needs nothing beyond an
+API key.
 
-\paragraph{Metrics.} All scores come from the official COCO matching (pycocotools), which handles
-crowd regions and the 100-box cap. We report two families. \emph{Ranking metrics} are the usual COCO
-AP (averaged over IoU 0.50--0.95), AP50, AP75 and AP by object size. They integrate over a
-precision--recall curve and so need a score per box; for Claude we use its self-reported confidence.
-\emph{Operating-point metrics} describe the set of boxes a user would actually keep: precision, recall
-and F1 at IoU $\geq 0.5$, and the IoU of the matched boxes. For detectors we keep boxes scoring at
-least \DetThr{}; for Claude we keep everything it returns. Intervals are 95\% bootstrap intervals
-over images (\NBoot{} resamples, the same resampled sets for every model, which also gives paired
-intervals for differences), shifted to remove the upward bias AP shows under resampling.
+\subsection{The Measurement Gap}
 
-\paragraph{Speed and cost.} Detector latency is wall-clock time per image for a single forward pass
-including pre- and post-processing, on a laptop CPU (AMD Ryzen 5 7520U, four cores, no GPU), after
-warm-up. Claude latency is the wall-clock time of the API call as seen by the client, with four
-requests in flight. Claude cost is computed from the token usage the API reports, at list prices of
-\$4/\$20 (Opus 5.5) and \$0.10/\$0.50 (Haiku 5.5) per million input/output tokens. Detector cost is
+What is less obvious is how good the boxes from a language model are, and what they cost. The vendor
+guide itself warns that spatial reasoning has limits and that small objects lose
+precision~\citep{anthropic2026coords}. Published detector results, in turn, come from the
+detectors' own developers and say nothing about a general model. A practitioner who has to choose
+between the two routes has no side-by-side numbers measured under one protocol.
+
+This report measures the gap directly. We use the standard COCO protocol~\citep{lin2014coco} and
+report accuracy, the behaviour of the returned boxes, localisation tightness, speed and price for
+both routes on the same images.
+
+\subsection{Research Questions and Contributions}
+
+We address three research questions:
+
+\begin{enumerate}
+  \item \textbf{Accuracy}: How close does a zero-shot API call come to lightweight detectors that
+  were trained on COCO, when both are scored with COCO AP?
+  \item \textbf{Box behaviour}: How do the returned boxes differ in number, precision, recall and
+  tightness?
+  \item \textbf{Cost}: What does the API route cost in time and money per image?
+\end{enumerate}
+
+To answer them we run two Claude models and four detectors on the same \NImages{} images, score all
+six with the official COCO matching, and attach paired bootstrap intervals to every comparison. Two
+controls check that the result is not an artefact of memorised annotations or of the scoring code.
+The code, the prompt, every model's raw predictions and the exact image sample are released.
+
+\subsection{Report Structure}
+
+The remainder of this report is organised as follows. Section~\ref{sec:method} describes the data,
+the six models, the prompt and the evaluation protocol. Section~\ref{sec:results} presents the
+measurements. Section~\ref{sec:discussion} interprets them, and Section~\ref{sec:conclusion}
+summarises the findings, their practical implications and the limitations of the study.
+
+\section{Methodology}
+\label{sec:method}
+
+To compare the two routes fairly we fix the images, the label set and the scoring code, and vary
+only the system that produces the boxes. This section describes each part of that setup.
+
+\subsection{Experimental Design Overview}
+
+The experiment follows a five-stage process:
+
+\begin{itemize}
+  \item \textbf{Stage 1: Data Sampling} We draw a fixed random sample of COCO validation images, so
+  that every model sees exactly the same inputs.
+  \item \textbf{Stage 2: Detector Inference} We run four lightweight detectors from their public
+  COCO checkpoints on a laptop CPU and record every box and its latency.
+  \item \textbf{Stage 3: Claude Inference} We send each image to two Claude models through the
+  Messages API with one zero-shot prompt and record the boxes, latency and token usage.
+  \item \textbf{Stage 4: Scoring} We score all six prediction sets with the same COCO evaluation
+  code and compute bootstrap intervals over images.
+  \item \textbf{Stage 5: Controls} We repeat part of the Claude run on mirrored images and score a
+  deliberately mismatched prediction set.
+\end{itemize}
+
+\subsection{Data}
+
+We draw \NImages{} images uniformly at random (seed 0) from the 5{,}000 images of COCO
+val2017~\citep{lin2014coco}, keeping images that have no annotations. The sample contains \NBoxes{}
+non-crowd boxes over the 80 COCO categories. The sample is small because every Claude prediction
+is a paid API call. We therefore report confidence intervals throughout.
+
+\subsection{Specialised Detectors}
+
+We evaluate four detectors, two from each family:
+
+\begin{itemize}
+  \item \textbf{RF-DETR} in its Nano and Small sizes~\citep{robinson2026rfdetr}, run with the
+  \texttt{rfdetr} package (version 1.13, Apache-2.0)
+  \item \textbf{YOLO26} in its n and s sizes~\citep{ultralytics2026yolo26}, run with the
+  \texttt{ultralytics} package (version 8.4, AGPL-3.0)
+\end{itemize}
+
+All four are run from their public COCO checkpoints at their default input resolution, with at most
+100 boxes per image. All four were trained on COCO train2017, so they are evaluated in-distribution
+on their own label set. This is the strongest position a detector can be in, and the comparison
+should be read with that in mind.
+
+\subsection{Claude through the Messages API}
+
+\subsubsection{Request}
+
+We call \texttt{claude-opus-5-5} and \texttt{claude-haiku-5-5} through the Messages API, with one
+request per image and default settings (adaptive thinking, default effort, no sampling parameters).
+The request holds the JPEG file unchanged and a single instruction. Nothing else is supplied: no
+examples, no category definitions, no second pass and no tiling.
+
+Every COCO image fits inside the models' high-resolution vision limit (at most 640 pixels a side,
+under 550 visual tokens). The API therefore does not resize the image, and the returned coordinates
+are pixels of the original image.
+
+\subsubsection{Prompt}
+
+Both models receive the following instruction, in which \textit{W} and \textit{H} are replaced by
+the image size:
+
+\begin{quote}\ttfamily\footnotesize\raggedright
+Detect objects in this image. The image is W x H pixels.\par\smallskip
+Report every visible instance of these 80 object categories, and nothing else: [the 80 COCO
+category names]\par\smallskip
+For each instance give the tightest axis-aligned bounding box in absolute pixel coordinates of this
+image: the origin (0, 0) is the top-left corner, x grows to the right and y grows downward;
+(x1, y1) is the box's top-left corner and (x2, y2) its bottom-right corner. Every instance gets
+its own box, including small, distant and partly hidden ones. For each box also give a confidence
+between 0 and 1 that an object of that category really is there. If none of the categories appear,
+return an empty list.
+\end{quote}
+
+\subsubsection{Output Format}
+
+The answer is constrained to a JSON schema through structured outputs. Each box has a label, four
+integer coordinates and a confidence, and the label field is an enumeration of the 80 category
+names. No output parsing or label matching is therefore needed. Boxes are clipped to the image, and
+no other post-processing is applied.
+
+\subsection{Evaluation Framework}
+
+All scores come from the official COCO matching code (pycocotools), which handles crowd regions and
+the 100-box cap. A predicted box $b$ is compared with a ground-truth box $g$ by their intersection
+over union:
+
+\begin{equation}
+\mathrm{IoU}(b, g) = \frac{|b \cap g|}{|b \cup g|}.
+\end{equation}
+
+\subsubsection{Ranking Metrics}
+
+The headline metric is COCO average precision (AP). For a category $c$ and an IoU threshold $t$,
+$\mathrm{AP}_{c,t}$ is the area under the interpolated precision--recall curve obtained by ranking
+all boxes of that category by score. COCO AP averages this over categories and thresholds:
+
+\begin{equation}
+\mathrm{AP} = \frac{1}{|T|} \sum_{t \in T} \frac{1}{|C|} \sum_{c \in C} \mathrm{AP}_{c,t},
+\end{equation}
+where $T = \{0.50, 0.55, \ldots, 0.95\}$ and $C$ is the set of categories that occur in the sample.
+We also report AP50 and AP75 ($T = \{0.50\}$ and $T = \{0.75\}$) and AP for small, medium and large
+objects.
+
+These metrics need a score for every box. The detectors provide one natively. For Claude we use the
+confidence it reports for each box.
+
+\subsubsection{Operating-Point Metrics}
+
+AP integrates over all score thresholds, but a user keeps one set of boxes. We therefore also
+describe the boxes each system hands back. With TP, FP and FN the numbers of matched boxes,
+unmatched boxes and missed objects at $\mathrm{IoU} \geq 0.5$:
+
+\begin{equation}
+P = \frac{\mathrm{TP}}{\mathrm{TP} + \mathrm{FP}}, \qquad
+R = \frac{\mathrm{TP}}{\mathrm{TP} + \mathrm{FN}},
+\end{equation}
+
+\begin{equation}
+F_1 = \frac{2PR}{P + R}.
+\end{equation}
+
+For detectors we keep boxes scoring at least \DetThr{}, the customary default. For Claude we keep
+every box it returns. We additionally report:
+
+\begin{itemize}
+  \item \textbf{Tuned F1}: the best F1 over all score thresholds, chosen on the test images, which
+  is an optimistic bound for every model
+  \item \textbf{Recall by size}: recall for small, medium and large objects
+  \item \textbf{Box tightness}: the mean IoU of matched boxes and the share reaching
+  $\mathrm{IoU} \geq 0.9$
+\end{itemize}
+
+\subsubsection{Confidence Intervals}
+
+Intervals are 95\% bootstrap intervals over images, with \NBoot{} resamples. AP is biased upward
+under resampling, because categories that draw no ground truth drop out of the mean. We therefore
+shift the percentile interval by the bootstrap bias. With $\hat\theta$ the full-sample value,
+$\bar\theta^{*}$ the mean over resamples and $q_{\alpha}$ the $\alpha$-quantile of the resampled
+values, the interval is
+
+\begin{equation}
+\bigl[\, q_{0.025} - (\bar\theta^{*} - \hat\theta),\;\; q_{0.975} - (\bar\theta^{*} - \hat\theta) \,\bigr].
+\end{equation}
+
+The same resampled image sets are used for every model. The difference between two models is
+computed within each resample, which gives a paired interval for every comparison.
+
+\subsection{Speed and Cost}
+
+Detector latency is the wall-clock time per image for a single forward pass including pre- and
+post-processing, on a laptop CPU (AMD Ryzen 5 7520U, four cores, no GPU), after warm-up. Claude
+latency is the wall-clock time of the API call as seen by the client, with four requests in flight.
+
+Claude cost is computed from the token usage the API reports. With $n_{\mathrm{in}}$ and
+$n_{\mathrm{out}}$ the input and output tokens of a request and $p_{\mathrm{in}}$,
+$p_{\mathrm{out}}$ the list prices per million tokens, the cost of one image is
+
+\begin{equation}
+c = \frac{n_{\mathrm{in}}\, p_{\mathrm{in}} + n_{\mathrm{out}}\, p_{\mathrm{out}}}{10^{6}}.
+\end{equation}
+
+The list prices are \$4 and \$20 for Opus~5.5 and \$0.10 and \$0.50 for Haiku~5.5. Detector cost is
 taken as zero at the margin.
 
+\subsection{Experimental Controls}
+
+We implement two controls:
+
+\begin{itemize}
+  \item \textbf{Mirrored images}: COCO val2017 is public, so a language model could in principle
+  have seen its annotations. We mirror the first \MirrorN{} images left to right, send them to
+  Opus~5.5 and map the returned boxes back. Verbatim recall of stored coordinates would fail on a
+  mirrored image.
+  \item \textbf{Mismatched predictions}: to check the scoring code, we assign each image the
+  predictions of another image. A correct scorer must return an AP near zero.
+\end{itemize}
+
 \section{Results}
+\label{sec:results}
+
+This section presents the measurements for the six models. We report ranking accuracy, the
+operating point, box tightness, speed and cost, and the two controls. Interpretation is reserved
+for Section~\ref{sec:discussion}.
 
 \begin{table*}[t]
 \centering\small
@@ -113,44 +334,53 @@ Model & AP & AP50 & AP75 & AP$_S$ & AP$_M$ & AP$_L$ \\
 \RankingRows
 \bottomrule
 \end{tabular}
-\caption{COCO ranking metrics ($\times 100$) on \NImages{} val2017 images, with 95\% bootstrap intervals.
-Detectors use their native scores; Claude's boxes are ranked by its self-reported confidence.
-S/M/L are COCO's small, medium and large object sizes.}
+\caption{COCO ranking metrics ($\times 100$) on \NImages{} val2017 images, with 95\% bootstrap
+intervals. Detectors are ranked by their native scores and Claude's boxes by its self-reported
+confidence. S, M and L are COCO's small, medium and large object sizes.}
 \label{tab:ranking}
 \end{table*}
 
 \begin{figure*}[t]
 \centering
-\includegraphics[width=0.86\textwidth]{ap.pdf}
-\caption{AP, AP50 and AP75 with 95\% bootstrap intervals. Claude Opus~5.5 sits between the two
-RF-DETR sizes; Claude Haiku~5.5 is below every detector tested.}
+\includegraphics[width=0.9\textwidth]{ap.pdf}
+\caption{Claude Opus~5.5 lands between the two RF-DETR sizes on AP, AP50 and AP75. The bars show
+the COCO ranking metrics on the \NImages{} sampled images and the error bars are 95\% bootstrap
+intervals. Opus~5.5 is level with RF-DETR-Nano and ahead of both YOLO26 sizes, while
+Claude Haiku~5.5 is below every detector tested.}
 \label{fig:ap}
 \end{figure*}
 
-\subsection{Ranking accuracy}
+\subsection{Ranking Accuracy}
 
 Table~\ref{tab:ranking} and Figure~\ref{fig:ap} give the COCO metrics. As a check on the sample, the
 detectors land close to the full-validation scores their developers
-publish~\cite{roboflow2025release,ultralytics2026yolo26}: RF-DETR-N 48.8 (published 48.4), RF-DETR-S
-54.1 (53.0), YOLO26-n 40.8 (40.9) and YOLO26-s 45.9 (48.6).
+publish~\citep{roboflow2025release,ultralytics2026yolo26}: RF-DETR-N 48.8 (published 48.4),
+RF-DETR-S 54.1 (53.0), YOLO26-n 40.8 (40.9) and YOLO26-s 45.9 (48.6).
 
-Claude Opus~5.5 scores 50.0 AP with no training on the task. A paired bootstrap places it
-$4.1$ points below RF-DETR-S (95\% interval $[2.3, 5.7]$), $4.1$ above YOLO26-s $[1.9, 6.6]$ and
-$9.2$ above YOLO26-n $[7.2, 11.3]$. Against RF-DETR-N the difference is $+1.3$ $[-0.3, 3.0]$:
-Claude is ahead in 96\% of resamples, but the interval includes zero and we call it a tie. Opus
-keeps this position, second to RF-DETR-S, at both IoU thresholds and for small and medium objects;
-on large objects RF-DETR-N is slightly ahead of it (72.7 against 70.9).
+Claude Opus~5.5 scores 50.0 AP with no training on the task. The paired bootstrap gives the
+following differences in AP:
+
+\begin{itemize}
+  \item Opus is $4.1$ points below RF-DETR-S (95\% interval $[2.3, 5.7]$)
+  \item Opus and RF-DETR-N differ by $+1.3$ $[-0.3, 3.0]$; Opus is ahead in 96\% of resamples, but
+  the interval includes zero and we call it a tie
+  \item Opus is $4.1$ points above YOLO26-s $[1.9, 6.6]$
+  \item Opus is $9.2$ points above YOLO26-n $[7.2, 11.3]$
+\end{itemize}
+
+Opus keeps this position, second to RF-DETR-S, at both IoU thresholds and for small and medium
+objects. On large objects RF-DETR-N is slightly ahead of it (72.7 against 70.9).
 
 Claude Haiku~5.5 scores 36.0 AP, below all four detectors, including YOLO26-n by $4.8$
-$[2.4, 7.1]$. Model tier matters far more here than it does among the detectors: the gap between
-the two Claude models (14 points) is larger than the gap between the smallest and largest detector.
+$[2.4, 7.1]$. The gap between the two Claude models (14.0 points) is larger than the gap between
+the smallest and the largest detector (13.3 points).
 
-The self-reported confidences carry real information. If they are thrown away and each image's boxes
-are scored in random order, Opus falls from 50.0 to 41.3 AP and Haiku from 36.0 to 29.2.
+The self-reported confidences carry real information. If they are thrown away and each image's
+boxes are scored in random order, Opus falls from 50.0 to 41.3 AP and Haiku from 36.0 to 29.2.
 
 \begin{table*}[t]
 \centering\footnotesize
-\setlength{\tabcolsep}{4pt}
+\setlength{\tabcolsep}{3pt}
 \begin{tabular}{lcccccccc}
 \toprule
  & & \multicolumn{3}{c}{As returned (IoU $\geq 0.5$)} & Tuned & Recall by size & \multicolumn{2}{c}{Matched boxes} \\
@@ -160,143 +390,276 @@ Model & Boxes/img & Precision & Recall & F1 & F1 (thr.) & S / M / L & Mean IoU &
 \OperatingRows
 \bottomrule
 \end{tabular}
-\caption{Operating-point metrics (\%). ``As returned'' keeps detector boxes scoring at least \DetThr{}
-and every box Claude outputs. ``Tuned'' is the best F1 over score thresholds chosen on these same
-images, an optimistic bound for every model. Recall by size and the IoU columns are for the
-as-returned boxes; the IoU columns describe only boxes that matched a ground-truth object.}
+\caption{Operating-point metrics (\%). ``As returned'' keeps detector boxes scoring at least
+\DetThr{} and every box Claude outputs. ``Tuned'' is the best F1 over score thresholds chosen on
+these same images, an optimistic bound for every model. Recall by size and the IoU columns are for
+the as-returned boxes, and the IoU columns describe only boxes that matched a ground-truth object.}
 \label{tab:operating}
 \end{table*}
 
 \begin{figure*}[t]
 \centering
-\includegraphics[width=0.84\textwidth]{qualitative.pdf}
-\caption{Ground truth, RF-DETR-S (score $\geq$ \DetThr{}) and Claude Opus~5.5 (all returned boxes) on
-three sampled images. Claude boxes more background people and small desk objects, and also adds
-boxes the ground truth does not contain (top row, the desk). Images: COCO val2017.}
+\includegraphics[width=0.86\textwidth]{qualitative.pdf}
+\caption{Claude returns more boxes than a detector at its default threshold. The columns show the
+ground truth, RF-DETR-S (score $\geq$ \DetThr{}) and Claude Opus~5.5 (all returned boxes) on three
+sampled images. Claude boxes more background people and small desk objects, and it also adds boxes
+that the ground truth does not contain (top row, the desk). Images: COCO val2017.}
 \label{fig:qual}
 \end{figure*}
 
-\subsection{The boxes a user actually keeps}
+\subsection{Operating Point}
 
-AP integrates over all thresholds. Table~\ref{tab:operating} shows the single set of boxes each
-system hands back. The detectors at their customary threshold are precise and conservative:
-3.0--4.8 boxes per image, 89--92\% precision, 36--57\% recall. Claude answers with more boxes
-(7.5 per image for Opus) and trades precision for coverage: 71.7\% precision and 70.8\% recall,
-for the highest as-returned F1 of the six (71.2). Opus finds 46.7\% of small objects, against
-10--33\% for the thresholded detectors (Figure~\ref{fig:qual}).
+Table~\ref{tab:operating} describes the single set of boxes each system hands back, and
+Figure~\ref{fig:qual} shows three examples. Key observations:
 
-Much of this is a choice of threshold, not of model. When each model's threshold is tuned on the
-test images, RF-DETR-S (72.7) and Opus (73.0) are indistinguishable, and RF-DETR-S then recovers
-43.8\% of small objects. The practical difference is that the detector exposes a calibrated dial,
-while Claude has already made the choice. Some of Claude's ``false positives'' may also be real
-objects that COCO leaves unlabelled; we did not audit them.
+\begin{itemize}
+  \item The detectors at their customary threshold are precise and conservative: 3.0--4.8 boxes
+  per image, 89--92\% precision and 36--57\% recall
+  \item Claude Opus~5.5 answers with more boxes (7.5 per image) at 71.7\% precision and 70.8\%
+  recall, which gives the highest as-returned F1 of the six models (71.2)
+  \item Opus finds 46.7\% of small objects, against 10--33\% for the thresholded detectors
+  \item With each model's threshold tuned on the test images, RF-DETR-S (72.7) and Opus (73.0)
+  have the same F1, and RF-DETR-S then recovers 43.8\% of small objects
+  \item Claude Haiku~5.5 has lower precision than Opus (68.1\%) and much lower recall (53.1\%)
+\end{itemize}
 
-\begin{figure}[t]
+\begin{figure*}[t]
 \centering
-\includegraphics[width=0.92\columnwidth]{iou.pdf}
-\caption{Tightness of correct boxes: the share of each model's matched boxes whose IoU with the
-ground truth is at least the value on the x-axis.}
+\includegraphics[width=0.52\textwidth]{iou.pdf}
+\caption{Detector boxes are tighter than Claude's. Each curve shows the share of a model's matched
+boxes whose IoU with the ground truth is at least the value on the x-axis. The detectors' curves
+lie above those of both Claude models over most of the range, and Claude Haiku~5.5 is the loosest.}
 \label{fig:iou}
-\end{figure}
+\end{figure*}
 
-\subsection{Box tightness}
+\subsection{Box Tightness}
 
-Among boxes that match an object, the detectors are tighter (Figure~\ref{fig:iou}). Mean IoU is
-0.866--0.887 for the detectors, 0.850 for Opus and 0.812 for Haiku; 50--59\% of detector boxes
-reach IoU 0.9, against 45\% for Opus and 35\% for Haiku. For Opus the deficit is modest, and
-its AP75 (52.7) still exceeds RF-DETR-N's (51.1). For Haiku, loose boxes are a large part of the
-shortfall: it is 4 points behind YOLO26-n at AP50 but 7 behind at AP75.
+Among boxes that match an object, the detectors are tighter (Figure~\ref{fig:iou}):
 
-\begin{table}[t]
-\centering\footnotesize
-\setlength{\tabcolsep}{2pt}
+\begin{itemize}
+  \item Mean IoU is 0.866--0.887 for the detectors, 0.850 for Opus and 0.812 for Haiku
+  \item 50--59\% of detector boxes reach IoU 0.9, against 45\% for Opus and 35\% for Haiku
+  \item The AP75 of Opus (52.7) still exceeds that of RF-DETR-N (51.1)
+  \item Haiku is 4 points behind YOLO26-n at AP50 but 7 points behind at AP75
+\end{itemize}
+
+\begin{table*}[t]
+\centering\small
 \begin{tabular}{lccccc}
 \toprule
- & & \multicolumn{2}{c}{Seconds/image} & Tokens & \$ per \\
-Model & Params & median & p90 & in / out & 1k img \\
+ & & \multicolumn{2}{c}{Seconds per image} & Tokens per image & \$ per \\
+Model & Parameters & median & 90th percentile & input / output & 1{,}000 images \\
 \midrule
 \CostRows
 \bottomrule
 \end{tabular}
-\caption{Speed and cost. Detectors: laptop CPU, one image at a time. Claude: API round trip with
-four requests in flight; token counts are per image, output includes reasoning tokens.}
+\caption{Speed and cost. Detector times are for a laptop CPU with one image at a time. Claude
+times are API round trips with four requests in flight. Token counts are means per image, and
+output tokens include reasoning tokens.}
 \label{tab:cost}
-\end{table}
+\end{table*}
 
-\begin{figure}[t]
+\begin{figure*}[t]
 \centering
-\includegraphics[width=0.92\columnwidth]{tradeoff.pdf}
-\caption{Accuracy against time per image. Detector times are CPU inference on a laptop; Claude
-times are API round trips.}
+\includegraphics[width=0.52\textwidth]{tradeoff.pdf}
+\caption{The API route is slower than a detector of comparable accuracy. Each point shows a model's
+COCO AP against its median time per image on a logarithmic axis. Detector times are CPU inference
+on a laptop and Claude times are API round trips. Claude Opus~5.5 matches RF-DETR-Nano in AP but
+takes about six times as long per image.}
 \label{fig:tradeoff}
-\end{figure}
+\end{figure*}
 
-\subsection{Speed and cost}
+\subsection{Speed and Cost}
 
-Table~\ref{tab:cost} and Figure~\ref{fig:tradeoff} show the price of convenience. On a four-core
-laptop CPU the detectors take 0.07--0.69\,s per image. An Opus request takes a median of 2.5\,s and
-6.1\,s at the 90th percentile, so it is 3.6 times slower than RF-DETR-S and 36 times slower than
-YOLO26-n, before any GPU is considered (their developers report under 4\,ms per image on a T4
-GPU~\cite{roboflow2025release,ultralytics2026yolo26}). Requests can run in parallel: with four in flight, 500
-images took about six and a half minutes.
+Table~\ref{tab:cost} and Figure~\ref{fig:tradeoff} show speed and cost. On a four-core laptop CPU
+the detectors take 0.07--0.69\,s per image. An Opus request takes a median of 2.5\,s and 6.1\,s at
+the 90th percentile. It is therefore 3.6 times slower than RF-DETR-S and 36 times slower than
+YOLO26-n, before any GPU is considered. The developers of both detector families report under
+4\,ms per image on a T4 GPU~\citep{roboflow2025release,ultralytics2026yolo26}. Requests can run in
+parallel: with four in flight, \NImages{} images took about six and a half minutes.
 
-Each image costs about 1{,}860 input tokens, of which the image is only about 365 (the rest is the
-instruction and the 80-name schema), and about 330 output tokens. At list prices that is \$14.03 per
-thousand images for Opus and \$0.35 for Haiku. A million images would cost about \$14{,}000 with
-Opus; the detectors' marginal cost is electricity.
+Each image costs about 1{,}860 input tokens and about 330 output tokens. Only about 365 of the
+input tokens are the image; the rest is the instruction and the 80-name schema. At list prices this
+gives:
 
-\subsection{Is Claude reciting COCO?}
+\begin{itemize}
+  \item Opus~5.5: \$14.03 per thousand images
+  \item Haiku~5.5: \$0.35 per thousand images
+\end{itemize}
 
-COCO val2017 is public, so a language model could in principle have seen its annotations. As a
-control we mirrored the first \MirrorN{} images left to right, sent them to Opus, and mapped the
-returned boxes back. Verbatim recall of coordinates would fail on a mirrored image. The scores do
-not move: \UprightAP{} AP upright against \MirrorAP{} mirrored, F1 \UprightF{} against \MirrorF{},
-mean IoU \UprightIoU{} against \MirrorIoU{}. As a check on the scorer itself, assigning each image
-another image's predictions gives 0.0 AP.
+A million images would cost about \$14{,}000 with Opus, whereas the detectors' marginal cost is
+electricity.
 
-\section{Limitations}
+\subsection{Controls}
 
-\textbf{Home ground.} The detectors were trained on COCO and tested on COCO; Claude was not
-fine-tuned. The result says how a zero-shot API call compares with a specialist on the specialist's
-own benchmark, not how either behaves on other imagery or label sets.
-\textbf{Sample size.} With \NImages{} images the AP intervals are about $\pm 2.7$ points; the
-Opus/RF-DETR-N ordering in particular is unresolved.
-\textbf{One prompt, one run.} We used a single instruction, default API settings and one request per
-image. Model output is not deterministic, and we did not measure run-to-run variance, tune the
-prompt, vary the reasoning effort, upscale or tile images.
-\textbf{Contamination.} The mirror control rules out recall of stored coordinates, not familiarity
-with COCO's images or labelling conventions.
-\textbf{Timing.} Detector times come from one laptop CPU and were partly taken while the API client
-was running on the same machine; API times depend on network and service load. Both should be read
-as orders of magnitude.
-\textbf{Cost.} We count API fees only, and nothing for the hardware, training data or engineering a
-detector needs.
-\textbf{A moving target.} The Claude numbers describe two model versions as served in December 2026.
+On the \MirrorN{} mirrored images the scores of Opus~5.5 do not move:
+
+\begin{itemize}
+  \item AP: \UprightAP{} upright against \MirrorAP{} mirrored
+  \item F1: \UprightF{} against \MirrorF{}
+  \item Mean IoU of matched boxes: \UprightIoU{} against \MirrorIoU{}
+\end{itemize}
+
+Assigning each image the predictions of another image gives 0.0 AP, as a correct scorer should.
+
+\section{Analysis and Discussion}
+\label{sec:discussion}
+
+\subsection{A Generalist on a Specialist's Benchmark}
+
+The detectors hold every structural advantage in this comparison. They were trained on about
+118{,}000 COCO images with the same 80 labels and the same annotation conventions that the test
+images use. Claude received one paragraph of instruction and a list of names. Under these
+conditions the best Claude model ties a state-of-the-art nano detector and finishes four points
+behind the next size up.
+
+The result is specific to this setting. It shows how a zero-shot API call compares with a
+specialist on the specialist's own benchmark. It does not show how either system behaves on other
+imagery or other label sets, where the detectors would need new training data and Claude would
+need only a new prompt.
+
+Model tier matters more for Claude than model size does for the detectors. Moving from Haiku to
+Opus adds 14.0 AP, while moving from the smallest to the largest detector adds 13.3. The cheaper
+Claude model is therefore not a substitute for the stronger one in this task.
+
+\subsection{Recall Is Largely a Threshold Choice}
+
+At first sight Claude finds far more objects than the detectors. Much of this difference is a
+choice of threshold and not of model. The customary threshold of \DetThr{} is far from the best
+operating point for the smaller detectors: tuning it raises the F1 of YOLO26-n by 10.8 points and
+that of RF-DETR-S by 2.6. Claude's as-returned boxes are already close to its own optimum, since
+tuning adds only 1.8 points for Opus. Once every model is tuned, RF-DETR-S and Opus are
+indistinguishable.
+
+The practical difference is where the choice is made. A detector exposes a score threshold that
+the user can move. Claude has already decided which boxes to report, although its confidences are
+informative enough to filter them further: discarding them costs Opus 8.7 AP.
+
+Some of Claude's unmatched boxes may also be real objects that COCO leaves unlabelled, as the desk
+in Figure~\ref{fig:qual} suggests. We did not audit them, so the reported precision may understate
+how often Claude's boxes contain a real object.
+
+\subsection{Localisation}
+
+The detectors draw tighter boxes. This is expected, because box regression is exactly what they are
+optimised for, whereas Claude produces coordinates as integers in text. For Opus the deficit is
+modest. Its mean IoU is within 0.04 of every detector, and its AP75 remains above that of
+RF-DETR-N.
+
+For Haiku, loose boxes are a large part of the shortfall. Its gap to YOLO26-n grows from 4 points
+at AP50 to 7 points at AP75, which means that a share of its detections are roughly right but not
+tight enough to count at the stricter threshold.
+
+\subsection{Memorisation}
+
+The mirror control rules out one specific explanation, namely that Claude reproduces stored
+coordinates for images it has seen. A model reciting annotations would place its boxes on the wrong
+side of a mirrored image, and the scores would collapse. They do not.
+
+The control does not rule out familiarity with the COCO images or with COCO's labelling
+conventions. A model that has learned what annotators typically box in such images would be
+helped on both the upright and the mirrored version.
+
+\subsection{Cost and Latency}
+
+The specialised models are 4 to 36 times faster on a laptop CPU, faster again on a GPU, and cost
+nothing per image. For Opus the fee is split almost evenly: input tokens account for \$7.43 and
+output tokens for \$6.60 of the \$14.03 per thousand images. About four fifths of the input tokens
+are the fixed instruction and schema, not the image.
+
+These numbers count API fees only. A detector is free at the margin, but it needs annotated
+training data for any label set other than the one it was trained on, as well as hardware and
+engineering time. Which route is cheaper overall therefore depends on the volume of images and on
+whether a suitable trained detector already exists.
 
 \section{Conclusion}
+\label{sec:conclusion}
 
-An API key is now enough to get competitive bounding boxes on common objects. The best Claude model
-matches a state-of-the-art nano detector on COCO AP without any training and finds more objects
-per image than a detector at its default threshold; a slightly larger detector still beats it by
-four points. The specialised models keep three clear advantages: they are one to two orders of
-magnitude faster, they cost nothing per image, and their boxes are tighter. The cheap Claude tier
-is not a substitute, as it trails the smallest detector.
+\subsection{Summary of Findings}
 
-This suggests a simple division of labour. For low volumes, changing or unusual label sets, or
-cases where no training data exists, asking a strong general model is a reasonable first tool, and
-at Opus quality its boxes are good enough to pre-label data for a small detector. For fixed classes
-at scale, in real time or offline, a lightweight detector remains the better choice.
+This report compared bounding boxes obtained from a general-purpose model through an API with
+boxes from lightweight detectors trained for the task. On \NImages{} COCO images we found that
+\textbf{an API key is now enough to obtain competitive bounding boxes on common objects}.
 
-\paragraph{Reproducibility.} The repository contains the sampling script and the sampled image list,
-every model's raw predictions, the scoring code and the scripts that regenerate each table and
-figure in this note from those predictions.
+Our key findings are:
 
-\paragraph{Acknowledgements.} The benchmark code and this manuscript were prepared with the
-assistance of Claude Code. One of the systems evaluated here is therefore also a contributor to the
-write-up; all numbers are produced by the released scripts from the released predictions.
+\begin{itemize}
+  \item Claude Opus~5.5 reaches 50.0 AP with no training, level with RF-DETR-Nano, ahead of both
+  YOLO26 sizes and 4.1 points behind RF-DETR-Small
+  \item Claude returns more boxes than a detector at its default threshold, with higher recall and
+  lower precision; with tuned thresholds the best detector and Opus have the same F1
+  \item Detector boxes are tighter, and the difference is large for Claude Haiku~5.5
+  \item The API route is 4 to 36 times slower than the detectors on a laptop CPU and costs about
+  \$14 per thousand images for Opus
+  \item Claude Haiku~5.5 is forty times cheaper than Opus but scores below the smallest detector
+  \item Mirroring the images leaves Claude's scores unchanged
+\end{itemize}
 
-{\small
-\bibliographystyle{plain}
+\subsection{Practical Implications}
+
+For practitioners who need bounding boxes:
+
+\begin{enumerate}
+  \item \textbf{Start with a general model when data is missing} -- For low volumes, changing or
+  unusual label sets, or cases where no training data exists, a strong general model is a
+  reasonable first tool
+  \item \textbf{Use a detector at scale} -- For fixed classes at high volume, in real time or
+  offline, a lightweight detector is faster, cheaper and tighter
+  \item \textbf{Tune the threshold before comparing} -- A detector at its default threshold looks
+  much weaker on recall than it is
+  \item \textbf{Do not substitute the cheap tier} -- The low-cost Claude model trails even the
+  smallest detector
+  \item \textbf{Consider pre-labelling} -- At Opus quality the boxes are good enough to draft labels
+  for training a small detector
+\end{enumerate}
+
+\subsection{Limitations and Future Work}
+
+Several limitations constrain the generality of our findings:
+
+\textbf{Home ground}: The detectors were trained on COCO and tested on COCO, while Claude was not
+fine-tuned. The comparison says nothing about other imagery or label sets.
+
+\textbf{Sample size}: With \NImages{} images the AP intervals are about $\pm 2.7$ points. The
+ordering of Opus and RF-DETR-N in particular is unresolved.
+
+\textbf{One prompt, one run}: We used a single instruction, default API settings and one request
+per image. Model output is not deterministic, and we did not measure run-to-run variance.
+
+\textbf{Timing}: Detector times come from one laptop CPU and were partly taken while the API client
+was running on the same machine. API times depend on network and service load. Both should be read
+as orders of magnitude.
+
+\textbf{A moving target}: The Claude numbers describe two model versions as served in
+December 2026.
+
+Future work should address these limitations through:
+
+\textbf{Out-of-distribution evaluation}: Testing both routes on datasets and label sets that the
+detectors were not trained on, where the detectors lose their home advantage.
+
+\textbf{Prompt and setting variations}: Measuring the effect of the reasoning effort, of examples
+in the prompt, and of upscaling or tiling images that contain small objects.
+
+\textbf{Repeated runs}: Running each image several times to separate run-to-run variance from
+sampling variance.
+
+\textbf{Auditing false positives}: Checking by hand how many of Claude's unmatched boxes are real
+objects that the ground truth omits.
+
+\section*{Code and Data Availability}
+
+The repository contains the sampling script and the sampled image list, every model's raw
+predictions, the scoring code and the scripts that regenerate each table and figure in this report
+from those predictions.
+
+\section*{Acknowledgements}
+
+The benchmark code was developed with the assistance of Claude Code.
+
+\setlength{\bibsep}{0.75\baselineskip}
+\setlength{\bibhang}{1.2em}
+\bibliographystyle{apacite}
 \bibliography{refs}
-}
+
 \end{document}
